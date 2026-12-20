@@ -33,16 +33,21 @@ def chat(messages: list[dict], model: str | None = None, temperature: float = 0.
 
     messages: e.g. [{"role": "system", "content": "..."}, {"role": "user", "content": "..."}]
     """
-    # TODO (Task 0, Level 1)
-    # 1. client = get_client()
-    # 2. call client.chat.completions.create(model=..., messages=..., temperature=..., max_tokens=...)
-    # 3. return the text of the reply: response.choices[0].message.content (use "" if it is None)
-    # Bonus: free tiers sometimes refuse with a "rate limit" error. Wrap the call in a loop that
-    #        retries `retries` times, waiting a few seconds (time.sleep) between attempts.
     model = model or config.LLM_MODEL
     if not model:
         raise RuntimeError("LLM_MODEL is not set in your .env")
-    raise NotImplementedError("Task 0: implement chat()")
+    client = get_client()
+    last_error = None
+    for attempt in range(retries):
+        try:
+            response = client.chat.completions.create(
+                model=model, messages=messages, temperature=temperature, max_tokens=max_tokens)
+            return response.choices[0].message.content or ""
+        except Exception as e:  # rate limits etc.
+            last_error = e
+            if attempt < retries - 1:
+                time.sleep(3 * (attempt + 1))
+    raise last_error
 
 
 def ask(question: str, system: str = "You are a helpful tutor for data structures and algorithms.") -> str:
