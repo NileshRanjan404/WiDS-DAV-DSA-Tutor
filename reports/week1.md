@@ -8,7 +8,7 @@
 ## Task 0: First LLM call
 - chat() is a plain call to the chat completions endpoint with a retry loop (3 attempts, a few seconds apart) in case the free tier rate-limits me.
 - Hallucination caught: I asked the plain model "What is the D'Esopo-Pape algorithm and when can it be slow?". It said a vertex is pushed to the front of the deque when the edge weight is negative and to the back otherwise. That is made up. In the notes (graph/desopo_pape.md) the rule depends on the vertex's state: a vertex that was already processed and then improved goes to the front, a newly reached one goes to the back. Nothing there depends on the sign of the weight. The answer was also cut off before it got to the "when is it slow" part.
-- Not done: the temperature experiment and latency measurements.
+- Temperature and latency: I asked the same question ("Explain what BM25 is in two sentences") twice at temperature 0.0, 0.7 and 1.2. At 0.0 both runs gave exactly the same text. At 0.7 and 1.2 the wording changed between runs, for example one run said 'ranking function' and the other said 'probabilistic information-retrieval model', but the content was the same. Calls took about 0.4 to 0.9 seconds each (first call 0.94 s, the rest 0.44 to 0.65 s), so Groq is fast enough that I never noticed the delay. I only tried a simple factual question, so I can't say what happens to hallucinations at higher temperature.
 - Side note: max_tokens is 800 in llm.chat(), and the plain answers kept getting cut off in the middle of an example because of it.
 
 ## Task 1: Corpus and chunking
