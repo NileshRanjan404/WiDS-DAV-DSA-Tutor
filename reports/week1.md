@@ -3,7 +3,7 @@
 ## Setup
 - LLM: openai/gpt-oss-20b through the Groq API. I started with llama-3.3-70b-versatile (the default in .env.example) but my key got a 404 for it, so I listed the models my key could use and switched.
 - Embedding model: sentence-transformers/all-MiniLM-L6-v2 (default).
-- Levels done: T0 level 1, T1 levels 1-3, T2 levels 1-3, T3 levels 1-3, T4 levels 1-3 (the dense comparison on my own questions waits until my PR is merged), T5 levels 1-2 plus the "not in my notes" test from level 3. All 40 tests pass (pytest tests/week1).
+- Levels done: T0 level 1, T1 levels 1-3, T2 levels 1-3, T3 levels 1-3, T4 levels 1-3, T5 levels 1-2 plus the "not in my notes" test from level 3. All 40 tests pass (pytest tests/week1).
 
 ## Task 0: First LLM call
 - chat() is a plain call to the chat completions endpoint with a retry loop (3 attempts, a few seconds apart) in case the free tier rate-limits me.
@@ -48,7 +48,14 @@ My 10 questions are in my pull request (benchmark/concept_set/NileshRanjan404.js
 
 Dense puts the right article higher up (recall@1 and MRR), but at 10 results they are about equal. Per question, dense was as good or better on 8 of 10. BM25 won only mentors-08. Neither found the topological sort article for mentors-06.
 
-**My 10 questions, BM25 only:** recall@1 0.35, recall@3 0.55, recall@5 0.70, recall@10 0.85, MRR 0.69. I have not run dense on them because they are not in the repo yet.
+**My 10 questions:** (I ran this by copying my file into benchmark/concept_set/ locally, without committing it to main.)
+
+| retriever | recall@1 | recall@3 | recall@5 | recall@10 | mrr |
+|---|---|---|---|---|---|
+| bm25 | 0.35 | 0.55 | 0.70 | 0.85 | 0.69 |
+| dense | 0.45 | 0.70 | 0.85 | 0.90 | 0.75 |
+
+Dense is ahead again, same as on the mentors' questions. BM25 missed the right article in the top 5 on 5 of my questions (03, 04, 05, 09, 10), dense on 3 (04, 08, 10). Dense fixed 03, 05 and 09, where my wording was far from the article (for example 'keep going up' for the longest increasing subsequence). BM25 did better on 08: the sieve question, where dense returned garner's algorithm first. Both missed 04 (minimum spanning tree, because I never wrote 'spanning tree') and 10 (pattern search).
 
 **Chunking experiment** (BM25, 20 questions: the mentors' 10 plus mine, recall@5 / recall@10 / MRR): fixed-size 0.68 / 0.78 / 0.65, headings only 0.68 / 0.87 / 0.64, final 0.68 / 0.82 / 0.66. The differences are small enough to be noise at this size.
 
