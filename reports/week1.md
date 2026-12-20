@@ -1,57 +1,78 @@
 # Week 1 Report: NileshRanjan404
 
 ## Setup
-- LLM provider and model: **not run yet** (no API key was set up when this was written).
-- Embedding model: all-MiniLM-L6-v2 (default). **Not run yet:** the model could not be downloaded.
-- Levels completed (`pytest tests/week1` = 40 passed): T0 code only, T1: 1-2-3, T2: 1-2-3 (tuning done), T3: 1-2-3 code only, T4: 1-2-3 (BM25 only), T5: code only.
+- LLM: openai/gpt-oss-20b through the Groq API. I started with llama-3.3-70b-versatile (the default in .env.example) but my key got a 404 for it, so I listed the models my key could use and switched.
+- Embedding model: sentence-transformers/all-MiniLM-L6-v2 (default).
+- Levels done: T0 level 1, T1 levels 1-3, T2 levels 1-3, T3 levels 1-3, T4 levels 1-3 (the dense comparison on my own questions waits until my PR is merged), T5 levels 1-2 plus the "not in my notes" test from level 3. All 40 tests pass (pytest tests/week1).
 
 ## Task 0: First LLM call
-- `llm.chat()` implemented with retry on errors. Hallucination hunt, system-prompt test and latency numbers still **TO DO** (need an API key).
+- chat() is a plain call to the chat completions endpoint with a retry loop (3 attempts, a few seconds apart) in case the free tier rate-limits me.
+- Hallucination caught: I asked the plain model "What is the D'Esopo-Pape algorithm and when can it be slow?". It said a vertex is pushed to the front of the deque when the edge weight is negative and to the back otherwise. That is made up. In the notes (graph/desopo_pape.md) the rule depends on the vertex's state: a vertex that was already processed and then improved goes to the front, a newly reached one goes to the back. Nothing there depends on the sign of the weight. The answer was also cut off before it got to the "when is it slow" part.
+- Not done: the temperature experiment and latency measurements.
+- Side note: max_tokens is 800 in llm.chat(), and the plain answers kept getting cut off in the middle of an example because of it.
 
 ## Task 1: Corpus and chunking
-| | fixed-size (1000/100) | heading-based only | + size rules (final) |
+| | fixed-size (1000/100) | headings only | headings + size rules (final) |
 |---|---|---|---|
 | chunks (164 articles) | 1858 | 1048 | 1124 |
 | min / median / max chars | 108 / 1000 / 1000 | 31 / 966 / 15775 | 62 / 1193 / 7061 |
 
-- Badly cut fixed-size chunks: 390 of 1858 have an unclosed code fence. E.g. `algebra/balanced-ternary.md#f1` starts in the middle of a code block, and `#f1` ends mid-sentence ("`2` is turned i"). Both lose the context needed to match a query.
-- Design decision: noise sections (Practice Problems etc.) are dropped. Note: `knapsack.md` "Practise Problems" (British spelling) is NOT in the noise list and shows up in BM25 results for an unrelated query. Worth adding.
+- Badly cut fixed-size chunks: 390 of the 1858 fixed chunks have a code fence that opens but never closes. For example algebra/balanced-ternary.md#f1 starts in the middle of a code block, and it ends in the middle of a sentence ("2 is turned i"). A search hit on a chunk like that shows half a code block with no explanation of what it is.
+- Design decision: I drop the "Practice Problems" style sections because they are only lists of links. While searching I noticed that knapsack.md uses the heading "Practise Problems" (British spelling), which is not on the noise list, so it still shows up in results for unrelated queries. I would add that spelling to the list.
 
 ## Task 2: BM25
-- Worked example ("negative weights") passes the test against the reference formula.
-- Worked: "fenwick tree prefix sum" (rare word "fenwick" dominates). Failed: "how do I order tasks so each comes after the ones it depends on" (no keyword "topological"; matched a link-list chunk), "can I paint a graph with two colours" (matched "paint" in tree_painting, not bipartite check).
-- Level 3: speed 0.545 ms -> 0.011 ms per query (~50x) with an inverted index. Versus `rank_bm25`: top-5 overlap 4-5 of 5 per query; differences come from IDF handling of common words and tokenisation.
-- k1/b grid, Recall@5 over all 20 questions: best 0.70 (several cells), worst 0.583 (k1=2.0, b=0.3). The spread among good settings is 0.025 (one question), so it is noise. Keep defaults.
+- Worked example: score(["negative", "weights"]) on the 3-document example from Retrieval 101 matches the reference numbers, and the tests compare against a slow version of the formula.
+- Worked: "fenwick tree prefix sum". "fenwick" is a rare word, so it dominates and the Fenwick article comes first.
+- Failed: "how do I order tasks so each comes after the ones it depends on". The word "topological" is not in the query, so BM25 returned a link list from the knapsack article. Also failed: "can I paint a graph with two colours", which matched "paint" in the tree painting article instead of the bipartite check.
+- Level 3: an inverted index made one query go from about 0.55 ms to 0.011 ms (roughly 50x). Compared with rank_bm25, the top 5 overlapped 4 to 5 out of 5 per query, the differences being in how common words are weighted and in tokenisation.
+- k1 and b: I tried k1 in {0.9, 1.2, 1.5, 2.0} and b in {0.3, 0.5, 0.75, 1.0} and looked at Recall@5. Almost everything landed at 0.675 to 0.70, and the worst cell was 0.583. That gap of one question is inside the noise for so few questions, so I kept the defaults.
 
 ## Task 3: Embeddings
-Code written (cosine, normalize_rows, DenseRetriever with cache, RRF). **Comparison table not filled yet**: the model could not be downloaded.
+| query | BM25 | embeddings |
+|---|---|---|
+| can I paint a graph with two colours | tree_painting ranked first, bipartite-check not in the top 5 | tree_painting still first, but bipartite-check shows up at rank 4 |
+| order a list of tasks so every task comes after the ones it depends on | misses topological-sort | also misses it (returned scheduling articles) |
+
+- BM25 wins when the question uses the same rare words as the article, for example the roads and cities question (mentors-08) or an algorithm name. Embeddings win when the question describes the idea in different words, like "painted with two colours" for bipartite graphs. They can also drift to a topic that sounds similar: for mentors-08 the embeddings went to geometry articles.
+- I built a cache for the embeddings (so the model only runs once per set of chunks) and reciprocal rank fusion. I did not compare other embedding models.
 
 ## Task 4: Benchmark and evaluation
-`benchmark/concept_set/NileshRanjan404.jsonl` (10 questions, 3+ topics, 3 easy / 4 medium / 3 hard, validator: 0 errors).
+My 10 questions are in my pull request (benchmark/concept_set/NileshRanjan404.jsonl). They cover graphs, math, data structures, dynamic programming and strings, with 3 easy, 4 medium and 3 hard, and the validator gave 0 errors.
 
-**All questions (20), BM25:**
+**Mentor questions (10), 1124 chunks:**
 
 | retriever | recall@1 | recall@3 | recall@5 | recall@10 | mrr |
 |---|---|---|---|---|---|
-| bm25 | 0.37 | 0.58 | 0.68 | 0.82 | 0.66 |
-| dense | TO DO | | | | |
+| bm25 | 0.38 | 0.62 | 0.65 | 0.78 | 0.63 |
+| dense | 0.50 | 0.63 | 0.72 | 0.77 | 0.72 |
 
-**My 10 questions, BM25:** 0.35 / 0.55 / 0.70 / 0.85, MRR 0.69.
+Dense puts the right article higher up (recall@1 and MRR), but at 10 results they are about equal. Per question, dense was as good or better on 8 of 10. BM25 won only mentors-08. Neither found the topological sort article for mentors-06.
 
-Chunking experiment (BM25, all 20 questions, Recall@5 / @10 / MRR): fixed 0.68 / 0.78 / 0.65; headings only 0.68 / 0.87 / 0.64; final 0.68 / 0.82 / 0.66. Differences are within noise at this size.
+**My 10 questions, BM25 only:** recall@1 0.35, recall@3 0.55, recall@5 0.70, recall@10 0.85, MRR 0.69. I have not run dense on them because they are not in the repo yet.
 
-**Failures (BM25, from my questions):**
-1. 03 (static range sums): gold is fenwick + sparse table, only sparse table found; "prefix sum" idea isn't in the query words.
-2. 04 (minimum-cost connection): no word "spanning tree"; found Prim only.
-3. 05 (longest increasing run): query avoids "subsequence"; matched unrelated articles.
-4. 09 (closest shared ancestor): words "ancestor" matched LCA articles but only some of the gold ones in top 5.
-5. 10 (pattern in text): "pattern", "text" matched suffix automaton/FFT before prefix-function.
-Pattern: queries that describe a problem without the algorithm's name are where keyword search fails.
+**Chunking experiment** (BM25, 20 questions: the mentors' 10 plus mine, recall@5 / recall@10 / MRR): fixed-size 0.68 / 0.78 / 0.65, headings only 0.68 / 0.87 / 0.64, final 0.68 / 0.82 / 0.66. The differences are small enough to be noise at this size.
+
+**5 failures (BM25, my questions):**
+1. Static range sums (my 03): the right answers are the sparse table and the Fenwick tree, but only the sparse table was found. The idea of prefix sums is not in the query words.
+2. Cheapest roads connecting all cities (my 04): the query never says "spanning tree", so only Prim showed up.
+3. Longest stretch that keeps going up (my 05): I avoided the word "subsequence", and BM25 returned unrelated articles.
+4. Closest shared ancestor in a tree (my 09): "ancestor" matched LCA articles, but not all of the ones I marked as correct were in the top 5.
+5. Pattern inside a long text (my 10): "pattern" and "text" matched suffix automaton and FFT articles ahead of prefix function.
+
+The common thread is that BM25 fails when the question describes the problem without the name of the algorithm.
 
 ## Task 5: RAG with citations
-Code written (`extract_citations`, `format_sources`, `build_messages`, `check_citations`). `compare_baseline.py` and the refusal test **not run yet** (need an API key).
+- Summary from compare_baseline.py (mentors' 10 questions plus 2 off-topic ones, BM25 retriever): 12 questions, 8 RAG answers with at least one citation, 0 citing a source that does not exist, 4 answers saying "not in my notes".
+- Not in my notes: the CSS centering and Raft questions were correctly refused (2 of 2). The other two refusals were mentors-06 (task ordering) and mentors-10 (two colours), which should have been answered. BM25 never retrieved the right article for them, so the model had nothing to cite.
+- RAG clearly better: the D'Esopo-Pape question above. The plain model invented the front/back rule, while RAG gave the right slow case (exponential on some graphs, from the Complexity section) with a citation. RAG was a bit loose in one place, calling processed vertices "fixed", where the notes say their distances might not be final.
+- Plain LLM better or equal: mentors-09 (knapsack loop direction), mentors-01 (negative weights) and mentors-05 (range sum with updates). For 09 and 01 the plain answer was correct and fuller, with an example. For 05 the plain answer named both Fenwick and segment tree, while RAG only mentioned the Fenwick tree even though a segment tree article was among its sources.
+- RAG failed: mentors-06 and mentors-10, where it refused because of retrieval. The model was fine, the search missed.
+- Not done: running the comparison with dense and hybrid retrieval, and checking citation faithfulness by hand.
 
 ## Reflection
-- The most surprising thing this week:
-- What still feels fuzzy:
-- 3 questions for my mentor:
+- Most surprising: the plain model was as good as RAG on most standard questions, and the one place where it invented something was a niche algorithm. I expected the difference to show up everywhere. Also, a question that sounds easy to me (topological sort) was missed by both retrievers.
+- Still fuzzy: why dense retrieval sometimes drifts to a totally different subject, and how to choose min and max chunk sizes without just guessing.
+- Questions for my mentor:
+  1. Is hybrid search usually worth it when dense and BM25 already end up equal at 10 results?
+  2. How would you check citation faithfulness (does the cited chunk really say that) without reading every answer by hand?
+  3. Would a model that does a query-rewrite step first (for example turning "order tasks" into "topological sort") fix the misses we saw?
