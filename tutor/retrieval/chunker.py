@@ -11,7 +11,8 @@ import re
 from dataclasses import dataclass, field, asdict
 
 # Sections that are just link lists / noise and should not become chunks
-NOISE_HEADINGS = ("practice problems", "problems", "other sources", "references", "related articles")
+NOISE_HEADINGS = ("practice problems", "practise problems", "problems", "other sources", "references",
+                  "related articles")
 
 
 @dataclass
@@ -56,7 +57,31 @@ def get_title(markdown: str, default: str) -> str:
 
 
 def is_noise_heading(heading: str) -> bool:
-    return heading.strip().lower() in NOISE_HEADINGS
+    # ignore a trailing colon, so "Practice problems:" counts too
+    return heading.strip().rstrip(":").strip().lower() in NOISE_HEADINGS
+
+
+_LINK_LINE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s*\[")
+
+
+def is_link_list(text: str, min_lines: int = 3, threshold: float = 0.6) -> bool:
+    """True if a chunk is mostly a list of links (e.g. a problem list under a heading we did not
+    think of). A link line is a list item that starts with a link: "- [Title](url)" or "* [..".
+    Link-looking lines inside ``` code blocks are not counted as links, but code lines still count
+    in the total, so a chunk that is mostly code is never dropped. Chunks with fewer than
+    `min_lines` non-empty lines are never dropped, so tiny chunks are safe."""
+    total = links = 0
+    in_code = False
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            continue
+        if not line.strip():
+            continue
+        total += 1
+        if not in_code and _LINK_LINE.match(line):
+            links += 1
+    return total >= min_lines and links / total > threshold
 
 
 # ----------------------------------------------------------------------------
@@ -209,6 +234,7 @@ def chunk_article(markdown: str, doc: str, min_chars: int = 300, max_chars: int 
             sections = sized
         except NotImplementedError:
             pass  # Level 3 not done yet: fine, just use the plain sections
+    sections = [(path, body) for path, body in sections if not is_link_list(body)]
     topic = doc.split("/")[0] if "/" in doc else "misc"
     return [
         Chunk(id=f"{doc}#{i}", doc=doc, title=title, section=path, text=body,
