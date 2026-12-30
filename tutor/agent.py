@@ -401,7 +401,7 @@ def prepare_code(question: str, code: str, language: str, problem, claim: str | 
                   original_code=code)
     issues = check_syntax(code, language)
     if not issues:
-        return ctx
+        return _wrap_if_leetcode(ctx)
     ctx.syntax_issues = issues
     ctx.logic_testable = False
     if chat is None:
@@ -415,6 +415,16 @@ def prepare_code(question: str, code: str, language: str, problem, claim: str | 
         if ok:
             ctx.code, ctx.logic_testable = repaired, True
             break
+    return _wrap_if_leetcode(ctx)
+
+
+def _wrap_if_leetcode(ctx: Context) -> Context:
+    """LeetCode code (class Solution, no input reading) prints nothing when run as it is.
+    Turn the copy that the tools run into a normal stdin/stdout program, here, so that every
+    tool sees the same program. The student's own code (ctx.original_code) is not changed."""
+    from tutor.tools.stress import is_leetcode, wrap_leetcode
+    if ctx.language == "python" and ctx.logic_testable and is_leetcode(ctx.code):
+        ctx.code = wrap_leetcode(ctx.code)
     return ctx
 
 
