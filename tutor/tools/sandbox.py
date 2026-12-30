@@ -129,7 +129,10 @@ def _limit_resources(memory_mb: int | None, output_mb: int, cpu_seconds: int):
     os.setsid()  # its own process group, so we can stop it AND anything it started
     if memory_mb is not None:
         mem = memory_mb * 1024 * 1024
-        resource.setrlimit(resource.RLIMIT_AS, (mem, mem))         # total memory
+        try:
+            resource.setrlimit(resource.RLIMIT_AS, (mem, mem))     # total memory
+        except (ValueError, OSError):
+            pass  # macOS refuses RLIMIT_AS; the program then runs without a memory cap
     out = output_mb * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_FSIZE, (out, out))          # biggest file = the output
     resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 1))  # backup timer
